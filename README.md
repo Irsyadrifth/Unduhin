@@ -41,6 +41,8 @@ unduhin/
 │  │  └─ errors.py     # AppError dengan kode error stabil
 │  ├─ tests/           # 155 tes (pytest)
 │  ├─ tmp/jobs/        # file kerja per-job (dibuat otomatis, dibersihkan)
+│  ├─ Dockerfile       # image backend untuk Railway / Docker
+│  ├─ railway.json     # konfigurasi deploy Railway (healthcheck /api/health)
 │  ├─ .env.example
 │  ├─ pytest.ini
 │  ├─ requirements.txt
@@ -50,6 +52,8 @@ unduhin/
 │  ├─ components/      # hero, downloader, converter, trimmer, history, faq, dll.
 │  ├─ lib/             # api client, tipe, formatter
 │  ├─ public/
+│  ├─ .nvmrc           # Node.js 22 untuk build Railway
+│  ├─ railway.json     # konfigurasi deploy Railway (Nixpacks)
 │  ├─ next.config.ts   # rewrite /api/* → BACKEND_URL
 │  └─ package.json
 ├─ deploy/
@@ -258,9 +262,80 @@ npm run build
 
 ---
 
-## Deploy (Vercel + VPS)
+## Deploy (Railway via GitHub)
 
-Rekomendasi arsitektur: **frontend di Vercel**, **backend di VPS**. Backend butuh proses yang berjalan lama (yt-dlp + FFmpeg), sehingga tidak bisa di-hosting di GitHub Pages atau serverless murni.
+Cara termudah tanpa mengelola server sendiri: satu project Railway berisi **dua service dari repo GitHub yang sama** — `backend` (Docker + FFmpeg + yt-dlp) dan `frontend` (Next.js) — yang terhubung lewat HTTPS.
+
+```
+Browser ──HTTPS──▶ frontend (Next.js, *.up.railway.app)
+   │
+   └──HTTPS (fetch/XHR langsung)──▶ backend (FastAPI + yt-dlp + FFmpeg, *.up.railway.app)
+```
+
+File yang sudah disiapkan di repo:
+
+| File | Fungsi |
+| --- | --- |
+| `backend/Dockerfile` | Image Python 3.12 + FFmpeg + yt-dlp, user non-root, listen di `$PORT` |
+| `backend/railway.json` | Builder Dockerfile + healthcheck `/api/health` |
+| `backend/.dockerignore` | Mencegah `.venv`, `tmp`, `.env`, `tests` ikut terkirim saat build |
+| `frontend/railway.json` | Build Nixpacks + start `npm run start` (mengikuti `PORT` dari Railway) |
+| `frontend/.nvmrc` | Mengunci Node.js 22 saat build |
+
+### 1. Buat project & service backend
+
+1. Buka [railway.com](https://railway.com) → login dengan GitHub → **New Project** → **Deploy from GitHub repo** → pilih `Irsyadrifth/Unduhin` (izinkan akses repo bila diminta).
+2. Klik service yang dibuat → **Settings** → ubah nama menjadi `backend`.
+3. Masih di **Settings → Source**: pastikan **Root Directory** = `backend`. Railway akan memakai `backend/Dockerfile`; bila tidak terdeteksi otomatis, set **Builder** = `Dockerfile` dengan path `Dockerfile` di **Settings → Build**.
+4. Buka tab **Variables**, tambahkan:
+   - `TRUST_PROXY=true` — agar rate limit memakai IP pengguna asli dari header `X-Forwarded-For` milik Railway.
+   - `FRONTEND_ORIGINS=http://localhost:3000` — domain frontend ditambahkan di langkah 3.
+5. **Settings → Networking → Generate Domain**. Jika diminta port, isi **8000**. Salin domain backend, misalnya `https://unduhin-backend-production.up.railway.app`.
+6. Cek `https://unduhin-backend-production.up.railway.app/api/health` → harus `"status":"ok"` dengan `ffmpeg: true`, `ffprobe: true`, `yt_dlp` terisi.
+
+### 2. Tambah service frontend
+
+1. Di project yang sama klik **+ Create** → **GitHub Repo** → pilih `Irsyadrifth/Unduhin` lagi.
+2. **Settings** → nama service `frontend`.
+3. **Settings → Source** → **Root Directory** = `frontend`.
+4. Tab **Variables** → tambahkan `NEXT_PUBLIC_API_BASE=https://unduhin-backend-production.up.railway.app` (domain backend dari langkah 1, tanpa garis miring di akhir). Variabel `NEXT_PUBLIC_*` ditanam saat build — jika diubah nanti, klik **Redeploy**.
+5. **Settings → Networking → Generate Domain** (tidak perlu isi port; Railway mendeteksi dari `PORT`). Salin domain frontend, misalnya `https://unduhin-frontend-production.up.railway.app`.
+
+### 3. Hubungkan CORS
+
+Kembali ke service `backend` → **Variables** → ubah menjadi:
+
+```env
+FRONTEND_ORIGINS=https://unduhin-frontend-production.up.railway.app,http://localhost:3000
+```
+
+Railway otomatis redeploy setelah variabel diubah. Buka domain frontend — chip status harus **SERVER ONLINE** dan semua fitur (unduh, konversi, trim, riwayat) langsung berfungsi.
+
+### Update berikutnya
+
+Cukup `git push` ke branch `main` → Railway otomatis build & deploy kedua service.
+
+### Catatan Railway
+
+- Jalankan backend dengan **1 replica / 1 worker** (default). Status tugas ada di memori; jangan scale ke beberapa replica.
+- Filesystem container bersifat sementara: file di `tmp` hilang saat restart dan tetap dibersihkan otomatis setelah 30 menit.
+- Upload sampai 100 MB dan unduhan sampai 1 GB didukung; perhatikan pemakaian bandwidth/CPU terhadap kuota paket Railway-mu.
+- yt-dlp bisa ketinggalan versi: ubah pin `yt-dlp==...` di `backend/requirements.txt`, commit, push → Railway rebuild otomatis.
+- Jika YouTube menolak dari IP datacenter Railway ("Sign in to confirm you're not a bot"), perbarui yt-dlp atau gunakan VPS sendiri (lihat bagian Vercel + VPS di bawah).
+
+### Uji image backend secara lokal (opsional, butuh Docker)
+
+```bash
+cd backend
+docker build -t unduhin-backend .
+docker run --rm -p 8000:8000 -e FRONTEND_ORIGINS=http://localhost:3000 unduhin-backend
+```
+
+---
+
+## Deploy alternatif (Vercel + VPS)
+
+Alternatif bila ingin frontend di Vercel dan backend di VPS sendiri: **frontend di Vercel**, **backend di VPS**. Backend butuh proses yang berjalan lama (yt-dlp + FFmpeg), sehingga tidak bisa di-hosting di GitHub Pages atau serverless murni.
 
 ```
 Browser ──HTTPS──▶ Vercel (Next.js, *.vercel.app)
