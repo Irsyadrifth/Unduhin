@@ -1,0 +1,5 @@
+# Runtime dependencies for Unduhin backend (Python 3.11+)
+fastapi==0.168.5
+uvicorn==0.58.0
+yt-dlp==2026.12.12
+python-multipart==0.0.37
