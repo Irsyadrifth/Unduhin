@@ -1,0 +1,29 @@
+# Systemd unit for the Unduhin backend (FastAPI + yt-dlp + FFmpeg).
+#
+#   sudo cp /home/unduhin/app/deploy/unduhin-backend.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now unduhin-backend
+#   sudo systemctl status unduhin-backend
+#
+# Asumsi: kode di-clone ke /home/unduhin/app dan venv ada di
+# /home/unduhin/app/backend/.venv (lihat README bagian "Deploy").
+[Unit]
+Description=Unduhin backend (FastAPI + yt-dlp + FFmpeg)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=unduhin
+Group=unduhin
+WorkingDirectory=/home/unduhin/app/backend
+Environment=PYTHONUNBUFFERED=1
+# SATU worker saja: status tugas disimpan di memori proses. Jangan tambahkan --workers.
+ExecStart=/home/unduhin/app/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

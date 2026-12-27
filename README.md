@@ -52,6 +52,9 @@ unduhin/
 │  ├─ public/
 │  ├─ next.config.ts   # rewrite /api/* → BACKEND_URL
 │  └─ package.json
+├─ deploy/
+│  ├─ unduhin-backend.service   # contoh unit systemd untuk VPS
+│  └─ nginx-unduhin.conf        # contoh reverse proxy Nginx + HTTPS
 ├─ .gitignore
 └─ README.md
 ```
@@ -252,6 +255,114 @@ cd unduhin\frontend
 npm run typecheck
 npm run build
 ```
+
+---
+
+## Deploy (Vercel + VPS)
+
+Rekomendasi arsitektur: **frontend di Vercel**, **backend di VPS**. Backend butuh proses yang berjalan lama (yt-dlp + FFmpeg), sehingga tidak bisa di-hosting di GitHub Pages atau serverless murni.
+
+```
+Browser ──HTTPS──▶ Vercel (Next.js, *.vercel.app)
+   │
+   └──HTTPS (fetch/XHR langsung)──▶ https://api.domainkamu.com (Nginx → Uvicorn :8000) ──▶ yt-dlp / FFmpeg
+```
+
+### 1. Backend di VPS (Ubuntu 22.04/24.04)
+
+Siapkan VPS (disarankan ≥ 2 vCPU, 2 GB RAM, disk 20 GB+) dan arahkan record DNS `A` untuk `api.domainkamu.com` ke IP VPS.
+
+```bash
+# 1) Paket sistem (FFmpeg + Nginx + Python)
+sudo apt update && sudo apt install -y python3-venv python3-pip ffmpeg nginx git
+
+# 2) User khusus, ambil kode, buat venv, isi konfigurasi
+sudo adduser --disabled-password --gecos "" unduhin
+sudo -iu unduhin
+git clone https://github.com/Irsyadrifth/Unduhin.git ~/app
+cd ~/app/backend
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+nano .env
+exit
+```
+
+Isi yang perlu diubah di `.env`:
+
+```env
+FRONTEND_ORIGINS=https://nama-proyek.vercel.app,http://localhost:3000
+TRUST_PROXY=true
+```
+
+```bash
+# 3) Jalankan sebagai service systemd (satu worker)
+sudo cp /home/unduhin/app/deploy/unduhin-backend.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now unduhin-backend
+curl http://127.0.0.1:8000/api/health
+
+# 4) Nginx reverse proxy + HTTPS
+sudo cp /home/unduhin/app/deploy/nginx-unduhin.conf /etc/nginx/sites-available/unduhin
+sudo nano /etc/nginx/sites-available/unduhin        # ganti server_name ke domainmu
+sudo ln -s /etc/nginx/sites-available/unduhin /etc/nginx/sites-enabled/unduhin
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d api.domainkamu.com
+
+# 5) Firewall
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
+```
+
+Verifikasi: `curl https://api.domainkamu.com/api/health` harus mengembalikan `"status":"ok"` dengan `ffmpeg: true`, `ffprobe: true`, dan `yt_dlp` terisi.
+
+File contoh tersedia di [`deploy/unduhin-backend.service`](deploy/unduhin-backend.service) dan [`deploy/nginx-unduhin.conf`](deploy/nginx-unduhin.conf). Nginx sudah diatur untuk upload sampai 110 MB (`client_max_body_size`), timeout 600 detik, streaming upload/download, serta menimpa `X-Forwarded-For` dengan IP asli klien — karena hanya Nginx yang bisa mencapai port 8000, `TRUST_PROXY=true` aman dan rate limit tidak bisa dipalsukan. Jangan buka port 8000 di firewall publik.
+
+### 2. Frontend di Vercel
+
+1. Buka [vercel.com/new](https://vercel.com/new) → import repo `Irsyadrifth/Unduhin`.
+2. **Root Directory** → pilih `frontend` (framework terdeteksi otomatis: Next.js).
+3. Tambahkan **Environment Variables** untuk Production & Preview, pilih salah satu mode:
+
+   **Mode A — panggilan langsung ke backend (disarankan)**
+
+   | Variable | Nilai |
+   | --- | --- |
+   | `NEXT_PUBLIC_API_BASE` | `https://api.domainkamu.com` |
+
+   Browser memanggil API langsung ke VPS, sehingga upload 100 MB, unduhan 1 GB, dan proses panjang tidak melewati proxy Vercel, dan rate limit tetap dihitung per-IP pengguna. Backend harus mencantumkan origin Vercel di `FRONTEND_ORIGINS` (langkah 1).
+
+   **Mode B — rewrite `/api/*` lewat Vercel**
+
+   | Variable | Nilai |
+   | --- | --- |
+   | `BACKEND_URL` | `https://api.domainkamu.com` |
+
+   Browser hanya berkomunikasi dengan domain Vercel (tanpa CORS). Namun seluruh trafik melewati proxy Vercel: paket Hobby punya batas ukuran body/durasi yang berisiko menggagalkan upload besar atau proses lama, dan backend melihat semua pengguna berasal dari IP proxy Vercel sehingga rate limit menjadi terbagi bersama. Untuk aplikasi ini Mode A lebih aman.
+
+4. Klik **Deploy**, lalu buka `https://<nama-proyek>.vercel.app` — chip status harus menampilkan **SERVER ONLINE**.
+5. Jika memakai Mode A, pastikan domain Vercel sudah tercantum di `FRONTEND_ORIGINS` pada `/home/unduhin/app/backend/.env`, lalu jalankan `sudo systemctl restart unduhin-backend`.
+
+> `NEXT_PUBLIC_API_BASE` dan `BACKEND_URL` dibaca saat build. Setelah mengubah environment variable di Vercel, lakukan **Redeploy** agar berlaku.
+
+### 3. Update berikutnya
+
+```bash
+# Backend (di VPS)
+sudo -iu unduhin git -C /home/unduhin/app pull
+sudo systemctl restart unduhin-backend
+
+# Frontend: cukup git push ke GitHub → Vercel deploy otomatis
+```
+
+### Catatan produksi
+
+- Jalankan Uvicorn dengan **satu worker** (sudah diatur di unit systemd). Jangan tambahkan `--workers`.
+- Sisakan disk VPS yang cukup: satu tugas bisa menyimpan file hingga 1 GB (2 tugas paralel), dan file dihapus otomatis setelah 30 menit.
+- VPS datacenter kadang ditantang YouTube ("Sign in to confirm you're not a bot"). Perbarui yt-dlp secara berkala: `sudo -iu unduhin /home/unduhin/app/backend/.venv/bin/pip install -U yt-dlp && sudo systemctl restart unduhin-backend`.
+- Log backend: `sudo journalctl -u unduhin-backend -f`.
 
 ---
 
