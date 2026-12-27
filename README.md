@@ -286,20 +286,23 @@ File yang sudah disiapkan di repo:
 
 1. Buka [railway.com](https://railway.com) → login dengan GitHub → **New Project** → **Deploy from GitHub repo** → pilih `Irsyadrifth/Unduhin` (izinkan akses repo bila diminta).
 2. Klik service yang dibuat → **Settings** → ubah nama menjadi `backend`.
-3. Masih di **Settings → Source**: pastikan **Root Directory** = `backend`. Railway akan memakai `backend/Dockerfile`; bila tidak terdeteksi otomatis, set **Builder** = `Dockerfile` dengan path `Dockerfile` di **Settings → Build**.
-4. Buka tab **Variables**, tambahkan:
+3. **Settings → Source** → **Root Directory** = `/backend`.
+4. **Settings → Config-as-code** → **Config File Path** = `/backend/railway.json`. Ini wajib: file config Railway **tidak** mengikuti Root Directory, jadi tanpa path absolut ini Railway memakai builder default (Railpack) dan build gagal dengan `railpack process exited with an error`. Config ini yang mengaktifkan `backend/Dockerfile`, healthcheck `/api/health`, dan start command.
+   - Alternatif tanpa config-as-code: di **Settings → Build** pilih **Builder** = `Dockerfile`, **Dockerfile Path** = `Dockerfile`.
+5. Buka tab **Variables**, tambahkan:
    - `TRUST_PROXY=true` — agar rate limit memakai IP pengguna asli dari header `X-Forwarded-For` milik Railway.
    - `FRONTEND_ORIGINS=http://localhost:3000` — domain frontend ditambahkan di langkah 3.
-5. **Settings → Networking → Generate Domain**. Jika diminta port, isi **8000**. Salin domain backend, misalnya `https://unduhin-backend-production.up.railway.app`.
-6. Cek `https://unduhin-backend-production.up.railway.app/api/health` → harus `"status":"ok"` dengan `ffmpeg: true`, `ffprobe: true`, `yt_dlp` terisi.
+6. **Settings → Networking → Generate Domain**. Jika diminta port, isi **8000**. Salin domain backend, misalnya `https://unduhin-backend-production.up.railway.app`.
+7. Klik **⋮ → Redeploy** (perubahan Root Directory / Config File Path baru berlaku setelah deploy ulang), lalu cek `https://unduhin-backend-production.up.railway.app/api/health` → harus `"status":"ok"` dengan `ffmpeg: true`, `ffprobe: true`, `yt_dlp` terisi.
 
 ### 2. Tambah service frontend
 
 1. Di project yang sama klik **+ Create** → **GitHub Repo** → pilih `Irsyadrifth/Unduhin` lagi.
 2. **Settings** → nama service `frontend`.
-3. **Settings → Source** → **Root Directory** = `frontend`.
-4. Tab **Variables** → tambahkan `NEXT_PUBLIC_API_BASE=https://unduhin-backend-production.up.railway.app` (domain backend dari langkah 1, tanpa garis miring di akhir). Variabel `NEXT_PUBLIC_*` ditanam saat build — jika diubah nanti, klik **Redeploy**.
-5. **Settings → Networking → Generate Domain** (tidak perlu isi port; Railway mendeteksi dari `PORT`). Salin domain frontend, misalnya `https://unduhin-frontend-production.up.railway.app`.
+3. **Settings → Source** → **Root Directory** = `/frontend`.
+4. **Settings → Config-as-code** → **Config File Path** = `/frontend/railway.json` (mengaktifkan start command `npm run start` + restart policy).
+5. Tab **Variables** → tambahkan `NEXT_PUBLIC_API_BASE=https://unduhin-backend-production.up.railway.app` (domain backend dari langkah 1, tanpa garis miring di akhir). Variabel `NEXT_PUBLIC_*` ditanam saat build — jika diubah nanti, klik **Redeploy**.
+6. Klik **⋮ → Redeploy**, lalu **Settings → Networking → Generate Domain** (tidak perlu isi port; Railway mendeteksi dari `PORT`). Salin domain frontend, misalnya `https://unduhin-frontend-production.up.railway.app`.
 
 ### 3. Hubungkan CORS
 
@@ -317,6 +320,7 @@ Cukup `git push` ke branch `main` → Railway otomatis build & deploy kedua serv
 
 ### Catatan Railway
 
+- **`railpack process exited with an error`** berarti Railway memakai builder default (Railpack), bukan konfigurasi kita. Penyebab tersering: **Config File Path** belum diisi `/backend/railway.json` (backend) atau `/frontend/railway.json` (frontend), atau **Root Directory** masih `/`. Perbaiki keduanya di **Settings**, lalu **⋮ → Redeploy**. Di backend, build log yang benar menampilkan langkah Docker (`apt-get install ffmpeg`, `pip install`), bukan "Detected Python / Using pip".
 - Jalankan backend dengan **1 replica / 1 worker** (default). Status tugas ada di memori; jangan scale ke beberapa replica.
 - Filesystem container bersifat sementara: file di `tmp` hilang saat restart dan tetap dibersihkan otomatis setelah 30 menit.
 - Upload sampai 100 MB dan unduhan sampai 1 GB didukung; perhatikan pemakaian bandwidth/CPU terhadap kuota paket Railway-mu.
