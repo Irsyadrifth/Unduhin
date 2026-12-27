@@ -28,6 +28,7 @@ from .media import (
     safe_filename,
     safe_title,
     scale_to_height_filter,
+    ytdlp_extra_args,
 )
 from .models import ConvertOptions, DownloadRequest
 from .security import validate_public_url
@@ -43,6 +44,7 @@ _NO_SECTIONS_RETRY_CODES = {
     "MEDIA_UNAVAILABLE",
     "GEO_BLOCKED",
     "FILE_TOO_LARGE",
+    "BOT_CHECK",
 }
 
 
@@ -64,6 +66,7 @@ def _download_args(
 ) -> list[str]:
     args = [
         *settings.ytdlp_command,
+        *ytdlp_extra_args(),
         "--no-playlist",
         "--no-warnings",
         "--no-color",
@@ -579,6 +582,7 @@ def run_thumbnail_job(job_id: str, raw_url: str) -> None:
 
     args = [
         *settings.ytdlp_command,
+        *ytdlp_extra_args(),
         "--no-playlist",
         "--no-warnings",
         "--no-color",
@@ -662,6 +666,7 @@ def run_subtitle_job(job_id: str, raw_url: str, lang: str, auto: bool) -> None:
 
     args = [
         *settings.ytdlp_command,
+        *ytdlp_extra_args(),
         "--no-playlist",
         "--no-warnings",
         "--no-color",

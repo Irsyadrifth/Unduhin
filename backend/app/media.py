@@ -209,9 +209,18 @@ def run_command(
 
 
 # --------------------------------------------------------------------------- yt-dlp
+def ytdlp_extra_args() -> list[str]:
+    """Optional flags shared by every yt-dlp invocation (metadata, download, extract)."""
+
+    if settings.ytdlp_proxy:
+        return ["--proxy", settings.ytdlp_proxy]
+    return []
+
+
 def _run_ytdlp_json(url: str) -> dict[str, Any]:
     args = [
         *settings.ytdlp_command,
+        *ytdlp_extra_args(),
         "--dump-single-json",
         "--no-playlist",
         "--no-warnings",
@@ -284,6 +293,15 @@ def classify_ytdlp_error(output: str) -> AppError:
             422,
             "DRM_UNSUPPORTED",
             "Media ini dilindungi DRM dan tidak dapat diproses. Kami hanya mendukung media publik non-DRM.",
+        )
+    # Must run before the private/login rule: YouTube's "Sign in to confirm you're
+    # not a bot" message contains "sign in" and "cookies" but the video is public;
+    # the source is challenging the server's IP address (common on cloud hosts).
+    if any(token in low for token in ("not a bot", "anti-bot", "bot check")):
+        return AppError(
+            503,
+            "BOT_CHECK",
+            "Platform sumber meminta verifikasi anti-bot untuk server ini. Coba lagi beberapa saat lagi atau gunakan link dari sumber lain.",
         )
     if any(
         token in low

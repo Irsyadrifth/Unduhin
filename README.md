@@ -39,7 +39,7 @@ unduhin/
 │  │  ├─ media.py      # wrapper yt-dlp / FFmpeg / ffprobe
 │  │  ├─ pipeline.py   # alur kerja tiap jenis tugas
 │  │  └─ errors.py     # AppError dengan kode error stabil
-│  ├─ tests/           # 155 tes (pytest)
+│  ├─ tests/           # 161 tes (pytest)
 │  ├─ tmp/jobs/        # file kerja per-job (dibuat otomatis, dibersihkan)
 │  ├─ Dockerfile       # image backend untuk Railway / Docker
 │  ├─ railway.json     # konfigurasi deploy Railway (healthcheck /api/health)
@@ -156,6 +156,7 @@ Untuk produksi di belakang reverse proxy (Nginx/Caddy), arahkan `/api/*` ke back
 | `CLEANUP_INTERVAL_SECONDS` | `300` | Interval sapu file kedaluwarsa (min. 15 dtk) |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | auto (`PATH`) | Path biner bila tidak di `PATH` |
 | `YTDLP_BIN` | `python -m yt_dlp` | Path biner yt-dlp opsional |
+| `YTDLP_PROXY` | kosong | Proxy untuk semua trafik yt-dlp (mis. `http://user:pass@host:8080`); membantu bila IP server cloud ditantang anti-bot |
 | `MAX_UPLOAD_MB` | `100` | Batas ukuran upload konversi/trim |
 | `MAX_MEDIA_MINUTES` | `60` | Durasi maksimum unduhan penuh (tanpa trim) |
 | `MAX_CLIP_MINUTES` | `15` | Panjang maksimum potongan klip (link & lokal) |
@@ -244,7 +245,7 @@ cd unduhin\backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-- 155 tes dikumpulkan: keamanan URL/anti-SSRF, validasi model, rate limiter, manajemen tugas & cleanup, error handler API, serta integrasi.
+- 161 tes dikumpulkan: keamanan URL/anti-SSRF, validasi model, klasifikasi error yt-dlp (termasuk `BOT_CHECK`), rate limiter, manajemen tugas & cleanup, error handler API, serta integrasi.
 - 4 tes integrasi bertanda `network` di-skip secara default. Untuk menjalankannya (butuh internet):
 
 ```powershell
@@ -325,7 +326,8 @@ Cukup `git push` ke branch `main` → Railway otomatis build & deploy kedua serv
 - Filesystem container bersifat sementara: file di `tmp` hilang saat restart dan tetap dibersihkan otomatis setelah 30 menit.
 - Upload sampai 100 MB dan unduhan sampai 1 GB didukung; perhatikan pemakaian bandwidth/CPU terhadap kuota paket Railway-mu.
 - yt-dlp bisa ketinggalan versi: ubah pin `yt-dlp==...` di `backend/requirements.txt`, commit, push → Railway rebuild otomatis.
-- Jika YouTube menolak dari IP datacenter Railway ("Sign in to confirm you're not a bot"), perbarui yt-dlp atau gunakan VPS sendiri (lihat bagian Vercel + VPS di bawah).
+- **YouTube di IP cloud:** IP datacenter Railway sering ditantang YouTube dengan *"Sign in to confirm you're not a bot"*. Backend akan melaporkannya sebagai error `BOT_CHECK` (bukan `PRIVATE_OR_LOGIN`), karena videonya sebenarnya publik — yang diblokir adalah IP server. Opsi: (1) jalankan backend di PC/jaringan rumah lalu diekspos lewat Cloudflare Tunnel / ngrok, (2) set `YTDLP_PROXY` ke proxy residensial berbayar, atau (3) biarkan YouTube gagal di Railway dan andalkan sumber lain (media langsung, platform yang tidak menantang IP cloud, serta konverter/trimmer file lokal yang selalu jalan). Login/cookies sengaja tidak didukung agar tetap sesuai prinsip media publik non-DRM.
+- Perbarui yt-dlp bila YouTube berubah: ubah pin di `backend/requirements.txt`, commit, push → Railway rebuild otomatis.
 
 ### Uji image backend secara lokal (opsional, butuh Docker)
 
@@ -452,6 +454,8 @@ sudo systemctl restart unduhin-backend
 | Chip status menampilkan **SERVER OFFLINE** | Pastikan backend berjalan di port 8000, atau ubah `BACKEND_URL` lalu restart frontend. |
 | `/api/health` mengembalikan `degraded` | FFmpeg/ffprobe tidak ditemukan. Install FFmpeg, pastikan ada di `PATH`, atau set `FFMPEG_BIN`/`FFPROBE_BIN` di `.env`. |
 | Unduhan YouTube gagal / format berubah | yt-dlp sering perlu diperbarui: `.\.venv\Scripts\python.exe -m pip install -U yt-dlp`, lalu restart backend. |
+| YouTube gagal dengan kode `BOT_CHECK` ("verifikasi anti-bot untuk server ini") | Video publik, tetapi IP server (cloud/datacenter seperti Railway atau VPS) ditantang YouTube. Jalankan backend di jaringan rumah + tunnel, atau set `YTDLP_PROXY` ke proxy residensial lalu restart/redeploy. |
+| Media privat / butuh login tidak bisa diunduh | Memang di luar cakupan: UNDUHIN hanya memproses media publik non-DRM, tanpa login atau cookies. |
 | Subtitle atau thumbnail tidak tersedia | Sumber tidak menyediakan subtitle/thumbnail publik untuk media tersebut (misalnya MP4 langsung). |
 | `429 Terlalu banyak permintaan` | Tunggu sesuai `Retry-After` (hitungan per menit per IP). |
 | File sudah tidak bisa diunduh ulang | Masa simpan 30 menit habis; file sudah dihapus otomatis. Proses ulang link/file. |

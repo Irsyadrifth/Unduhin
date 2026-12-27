@@ -92,6 +92,10 @@ class Settings:
         default_factory=lambda: os.getenv("FFPROBE_BIN") or shutil.which("ffprobe") or "ffprobe"
     )
     ytdlp_bin: str | None = field(default_factory=lambda: os.getenv("YTDLP_BIN") or None)
+    # Optional proxy for all yt-dlp traffic (helpful on cloud/datacenter hosts).
+    ytdlp_proxy: str | None = field(
+        default_factory=lambda: (os.getenv("YTDLP_PROXY") or "").strip() or None
+    )
 
     # Limits
     max_upload_bytes: int = field(
