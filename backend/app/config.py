@@ -101,12 +101,12 @@ class Settings:
     max_upload_bytes: int = field(
         default_factory=lambda: _env_int("MAX_UPLOAD_MB", 100) * 1024 * 1024
     )
-    max_media_minutes: int = field(default_factory=lambda: _env_int("MAX_MEDIA_MINUTES", 60))
+    max_media_minutes: int = field(default_factory=lambda: _env_int("MAX_MEDIA_MINUTES", 180))
     max_clip_minutes: int = field(default_factory=lambda: _env_int("MAX_CLIP_MINUTES", 15))
     max_source_minutes: int = field(default_factory=lambda: _env_int("MAX_SOURCE_MINUTES", 15))
     max_gif_seconds: int = field(default_factory=lambda: _env_int("MAX_GIF_SECONDS", 30))
     max_download_bytes: int = field(
-        default_factory=lambda: _env_int("MAX_DOWNLOAD_MB", 1024) * 1024 * 1024
+        default_factory=lambda: _env_int("MAX_DOWNLOAD_MB", 2048) * 1024 * 1024
     )
 
     # Timeouts
@@ -144,6 +144,28 @@ class Settings:
     @property
     def max_source_seconds(self) -> int:
         return self.max_source_minutes * 60
+
+    def _long_media_budget(self, duration: float | None) -> float:
+        """Duration used to extend timeouts; capped so a bogus value cannot hang a worker."""
+
+        ceiling = float(max(self.max_media_seconds, 3600))
+        return min(float(duration), ceiling) if duration and duration > 0 else 0.0
+
+    def download_timeout_for(self, duration: float | None) -> int:
+        """Download timeout, extended for long media (about 1x realtime + 5 minutes)."""
+
+        budget = self._long_media_budget(duration)
+        if budget <= 0:
+            return self.download_timeout_seconds
+        return max(self.download_timeout_seconds, int(budget) + 300)
+
+    def ffmpeg_timeout_for(self, duration: float | None) -> int:
+        """FFmpeg timeout, extended for long media (about 3x realtime + 5 minutes)."""
+
+        budget = self._long_media_budget(duration)
+        if budget <= 0:
+            return self.ffmpeg_timeout_seconds
+        return max(self.ffmpeg_timeout_seconds, int(budget * 3) + 300)
 
     @property
     def ytdlp_command(self) -> list[str]:

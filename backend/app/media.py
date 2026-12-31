@@ -716,6 +716,7 @@ def probe_file(path: Path) -> dict[str, Any]:
     fmt = data.get("format") or {}
 
     video_stream = None
+    audio_stream = None
     has_audio = False
     for stream in streams:
         codec_type = stream.get("codec_type")
@@ -727,6 +728,8 @@ def probe_file(path: Path) -> dict[str, Any]:
                 video_stream = stream
         elif codec_type == "audio":
             has_audio = True
+            if audio_stream is None:
+                audio_stream = stream
 
     duration = _to_float(fmt.get("duration"))
     if duration is None:
@@ -741,6 +744,9 @@ def probe_file(path: Path) -> dict[str, Any]:
         "has_audio": has_audio,
         "width": _to_int(video_stream.get("width")) if video_stream else None,
         "height": _to_int(video_stream.get("height")) if video_stream else None,
+        "video_codec": str(video_stream.get("codec_name") or "").lower() if video_stream else None,
+        "audio_codec": str(audio_stream.get("codec_name") or "").lower() if audio_stream else None,
+        "pix_fmt": str(video_stream.get("pix_fmt") or "").lower() if video_stream else None,
         "format_name": fmt.get("format_name"),
     }
 

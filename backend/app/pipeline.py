@@ -131,6 +131,7 @@ def _fetch_source(
     fmt: str,
     work_dir: Path,
     *,
+    duration: float | None,
     stage: str,
     p_start: int,
     p_end: int,
@@ -146,13 +147,14 @@ def _fetch_source(
 
     template = str(work_dir / "source.%(ext)s")
     callback = _dl_progress(job_id, p_start, p_end, stage)
+    timeout = settings.download_timeout_for(duration)
     sections_applied = False
 
     if sections is not None:
         job_manager.set_stage(job_id, stage)
         args = _download_args(url, fmt, template, merge_mp4=merge_mp4, sections=sections)
         rc, output = run_command(
-            args, timeout=settings.download_timeout_seconds, on_line=callback, cwd=work_dir
+            args, timeout=timeout, on_line=callback, cwd=work_dir
         )
         if rc == 0:
             source = pick_largest_file(work_dir, MEDIA_EXTS)
@@ -169,7 +171,7 @@ def _fetch_source(
     job_manager.set_stage(job_id, stage)
     args = _download_args(url, fmt, template, merge_mp4=merge_mp4)
     rc, output = run_command(
-        args, timeout=settings.download_timeout_seconds, on_line=callback, cwd=work_dir
+        args, timeout=timeout, on_line=callback, cwd=work_dir
     )
     if rc != 0:
         logger.warning("Job %s: yt-dlp download failed: %s", job_id, output[-800:])
@@ -182,6 +184,85 @@ def _fetch_source(
             "File media tidak ditemukan setelah diunduh. Coba lagi dengan link lain.",
         )
     return source, sections_applied
+
+
+# --------------------------------------------------------------------------- video output
+_REMUX_PIX_FMTS = {"yuv420p", "yuvj420p"}
+
+
+def _can_remux_video(probe: dict[str, Any], quality: int) -> bool:
+    """True when FFmpeg can copy the source streams into MP4 without re-encoding.
+
+    The source must already be H.264 (8-bit 4:2:0) + AAC, no taller than the
+    requested quality. Stream copy keeps long videos (1+ hours) fast instead of
+    spending tens of minutes on a libx264 re-encode.
+    """
+
+    if str(probe.get("video_codec") or "").lower() != "h264":
+        return False
+    if str(probe.get("pix_fmt") or "").lower() not in _REMUX_PIX_FMTS:
+        return False
+    if probe.get("has_audio") and str(probe.get("audio_codec") or "").lower() != "aac":
+        return False
+    height = probe.get("height")
+    if height is None or int(height) > int(quality):
+        return False
+    return True
+
+
+def _video_remux_args(source: Path, output: Path) -> list[str]:
+    return [
+        *ffmpeg_base_args(),
+        "-i",
+        str(source),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        "-c",
+        "copy",
+        "-sn",
+        "-dn",
+        "-movflags",
+        "+faststart",
+        str(output),
+    ]
+
+
+def _video_encode_args(
+    source: Path,
+    output: Path,
+    quality: int,
+    *,
+    trim_start: float | None = None,
+    clip_duration: float | None = None,
+) -> list[str]:
+    args = ffmpeg_base_args()
+    if trim_start is not None:
+        args += ["-ss", f"{trim_start:.3f}"]
+    args += ["-i", str(source)]
+    if clip_duration is not None:
+        args += ["-t", f"{clip_duration:.3f}"]
+    args += [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "22",
+        "-pix_fmt",
+        "yuv420p",
+        "-vf",
+        scale_to_height_filter(quality),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "160k",
+        "-movflags",
+        "+faststart",
+        str(output),
+    ]
+    return args
 
 
 def _resolve_trim(
@@ -330,6 +411,7 @@ def _run_video_download(
         req.url,
         selector,
         work_dir,
+        duration=duration,
         stage="Mengunduh video...",
         p_start=6,
         p_end=62,
@@ -347,34 +429,33 @@ def _run_video_download(
 
     output = work_dir / "output.mp4"
     output_duration = clip_duration if clip_duration is not None else probe.get("duration")
-    args = ffmpeg_base_args()
-    if has_trim and not sections_applied and trim_start is not None:
-        args += ["-ss", f"{trim_start:.3f}"]
-    args += ["-i", str(source)]
-    if has_trim and not sections_applied and clip_duration is not None:
-        args += ["-t", f"{clip_duration:.3f}"]
-    args += [
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "22",
-        "-pix_fmt",
-        "yuv420p",
-        "-vf",
-        scale_to_height_filter(quality),
-        "-c:a",
-        "aac",
-        "-b:a",
-        "160k",
-        "-movflags",
-        "+faststart",
-        str(output),
-    ]
-    job_manager.set_stage(job_id, "Mengolah video ke MP4...")
-    callback = make_ffmpeg_progress(job_id, clip_duration, 64, 96, "Mengolah video ke MP4...")
-    rc, log = run_command(args, timeout=settings.ffmpeg_timeout_seconds, on_line=callback)
+    timeout = settings.ffmpeg_timeout_for(output_duration)
+    stage = "Mengolah video ke MP4..."
+    callback = make_ffmpeg_progress(job_id, output_duration, 64, 96, stage)
+    # FFmpeg only cuts when yt-dlp could not download just the requested section.
+    ffmpeg_cuts = has_trim and not sections_applied
+    trim_args = {
+        "trim_start": trim_start if ffmpeg_cuts else None,
+        "clip_duration": clip_duration if ffmpeg_cuts else None,
+    }
+    use_remux = not ffmpeg_cuts and _can_remux_video(probe, quality)
+
+    job_manager.set_stage(job_id, stage)
+    rc, log = (1, "")
+    if use_remux:
+        rc, log = run_command(
+            _video_remux_args(source, output), timeout=timeout, on_line=callback
+        )
+        if rc != 0:
+            logger.info(
+                "Job %s: stream copy failed, re-encoding instead (%s)", job_id, log[-300:]
+            )
+    if rc != 0:
+        rc, log = run_command(
+            _video_encode_args(source, output, quality, **trim_args),
+            timeout=timeout,
+            on_line=callback,
+        )
     if rc != 0:
         raise _failed_processing("video", log)
 
@@ -421,6 +502,7 @@ def _run_audio_download(
         req.url,
         "bestaudio/best",
         work_dir,
+        duration=duration,
         stage="Mengunduh audio...",
         p_start=6,
         p_end=72,
@@ -457,8 +539,10 @@ def _run_audio_download(
 
     stage = f"Mengonversi audio ke {ext.upper()}..."
     job_manager.set_stage(job_id, stage)
-    callback = make_ffmpeg_progress(job_id, clip_duration, 74, 96, stage)
-    rc, log = run_command(args, timeout=settings.ffmpeg_timeout_seconds, on_line=callback)
+    callback = make_ffmpeg_progress(job_id, output_duration, 74, 96, stage)
+    rc, log = run_command(
+        args, timeout=settings.ffmpeg_timeout_for(output_duration), on_line=callback
+    )
     if rc != 0:
         raise _failed_processing("audio", log)
 
@@ -528,6 +612,7 @@ def _run_gif_download(
         req.url,
         selector,
         work_dir,
+        duration=duration,
         stage="Mengunduh video sumber...",
         p_start=6,
         p_end=66,

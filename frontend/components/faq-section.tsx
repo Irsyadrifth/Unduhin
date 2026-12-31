@@ -113,9 +113,9 @@ const FAQ_ITEMS: FaqItem[] = [
         Ada, agar server tetap cepat untuk semua orang:
         <ul className="mt-1.5 space-y-1.5">
           <li>• Unggahan konverter/trimmer: maksimal <b>100 MB</b>.</li>
-          <li>• Durasi klip: maksimal <b>15 menit</b> (sumber hingga 60 menit untuk unduhan link).</li>
+          <li>• Durasi klip: maksimal <b>15 menit</b> (sumber hingga <b>3 jam</b> untuk unduhan link).</li>
           <li>• GIF: maksimal <b>30 detik</b>.</li>
-          <li>• Ukuran hasil unduhan: maksimal <b>1 GB</b>.</li>
+          <li>• Ukuran hasil unduhan: maksimal <b>2 GB</b>.</li>
           <li>• Dua tugas berat berjalan bersamaan; sisanya masuk antrean otomatis.</li>
         </ul>
       </>

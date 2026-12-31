@@ -158,14 +158,14 @@ Untuk produksi di belakang reverse proxy (Nginx/Caddy), arahkan `/api/*` ke back
 | `YTDLP_BIN` | `python -m yt_dlp` | Path biner yt-dlp opsional |
 | `YTDLP_PROXY` | kosong | Proxy untuk semua trafik yt-dlp (mis. `http://user:pass@host:8080`); membantu bila IP server cloud ditantang anti-bot |
 | `MAX_UPLOAD_MB` | `100` | Batas ukuran upload konversi/trim |
-| `MAX_MEDIA_MINUTES` | `60` | Durasi maksimum unduhan penuh (tanpa trim) |
+| `MAX_MEDIA_MINUTES` | `180` | Durasi maksimum unduhan penuh (tanpa trim), default 3 jam |
 | `MAX_CLIP_MINUTES` | `15` | Panjang maksimum potongan klip (link & lokal) |
 | `MAX_SOURCE_MINUTES` | `15` | Durasi maksimum sumber untuk konversi/trim lokal |
 | `MAX_GIF_SECONDS` | `30` | Durasi maksimum GIF |
-| `MAX_DOWNLOAD_MB` | `1024` | Ukuran maksimum satu file hasil unduhan |
+| `MAX_DOWNLOAD_MB` | `2048` | Ukuran maksimum satu file hasil unduhan (2 GB) |
 | `INFO_TIMEOUT_SECONDS` | `60` | Timeout pengambilan metadata |
-| `DOWNLOAD_TIMEOUT_SECONDS` | `600` | Timeout proses unduh |
-| `FFMPEG_TIMEOUT_SECONDS` | `600` | Timeout proses FFmpeg |
+| `DOWNLOAD_TIMEOUT_SECONDS` | `600` | Timeout dasar proses unduh; otomatis diperpanjang untuk media panjang (± 1x durasi + 5 menit) |
+| `FFMPEG_TIMEOUT_SECONDS` | `600` | Timeout dasar proses FFmpeg; otomatis diperpanjang (± 3x durasi + 5 menit) |
 | `MAX_CONCURRENT_JOBS` | `2` | Jumlah tugas berat paralel |
 | `TRUST_PROXY` | `false` | Pakai `X-Forwarded-For` (hanya di belakang proxy milikmu) |
 | `RATE_LIMIT_DEFAULT` / `_INFO` / `_JOBS` / `_STATUS` / `_UPLOADS` | `90` / `20` / `15` / `300` / `8` | Batas request per menit per IP |
@@ -212,10 +212,10 @@ Kode status penting: `410 JOB_EXPIRED` (file sudah dibersihkan), `409 JOB_NOT_RE
 | Aturan | Nilai default |
 | --- | --- |
 | Ukuran upload (konversi & trim) | 100 MB |
-| Durasi media penuh (tanpa trim) | 60 menit |
+| Durasi media penuh (tanpa trim) | 180 menit (3 jam), atur lewat `MAX_MEDIA_MINUTES` |
 | Panjang klip (trim link & lokal) | 15 menit (min. 0,5 detik) |
 | Durasi GIF | 30 detik |
-| Ukuran hasil unduhan | 1 GB |
+| Ukuran hasil unduhan | 2 GB, atur lewat `MAX_DOWNLOAD_MB` |
 | Tugas berat paralel | 2 |
 | Masa simpan file di server | 30 menit, lalu dihapus otomatis oleh cleanup loop |
 
@@ -245,7 +245,7 @@ cd unduhin\backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-- 161 tes dikumpulkan: keamanan URL/anti-SSRF, validasi model, klasifikasi error yt-dlp (termasuk `BOT_CHECK`), rate limiter, manajemen tugas & cleanup, error handler API, serta integrasi.
+- 168 tes dikumpulkan: keamanan URL/anti-SSRF, validasi model, klasifikasi error yt-dlp (termasuk `BOT_CHECK`), batas durasi & timeout media panjang, jalur stream-copy video, rate limiter, manajemen tugas & cleanup, error handler API, serta integrasi.
 - 4 tes integrasi bertanda `network` di-skip secara default. Untuk menjalankannya (butuh internet):
 
 ```powershell
@@ -324,7 +324,8 @@ Cukup `git push` ke branch `main` → Railway otomatis build & deploy kedua serv
 - **`railpack process exited with an error`** berarti Railway memakai builder default (Railpack), bukan konfigurasi kita. Penyebab tersering: **Config File Path** belum diisi `/backend/railway.json` (backend) atau `/frontend/railway.json` (frontend), atau **Root Directory** masih `/`. Perbaiki keduanya di **Settings**, lalu **⋮ → Redeploy**. Di backend, build log yang benar menampilkan langkah Docker (`apt-get install ffmpeg`, `pip install`), bukan "Detected Python / Using pip".
 - Jalankan backend dengan **1 replica / 1 worker** (default). Status tugas ada di memori; jangan scale ke beberapa replica.
 - Filesystem container bersifat sementara: file di `tmp` hilang saat restart dan tetap dibersihkan otomatis setelah 30 menit.
-- Upload sampai 100 MB dan unduhan sampai 1 GB didukung; perhatikan pemakaian bandwidth/CPU terhadap kuota paket Railway-mu.
+- Upload sampai 100 MB dan unduhan sampai 2 GB didukung; perhatikan pemakaian bandwidth/CPU/disk terhadap kuota paket Railway-mu.
+- **Video panjang (di atas 1 jam):** default `MAX_MEDIA_MINUTES=180` (3 jam) dan `MAX_DOWNLOAD_MB=2048` (2 GB). Bisa diubah kapan saja lewat **Variables** service backend (railway redeploy otomatis). Jika video sumber sudah H.264 + AAC dengan tinggi ≤ kualitas yang dipilih, backend hanya menyalin stream (`-c copy`) ke MP4 sehingga selesai dalam hitungan detik; re-encode hanya dilakukan bila perlu downscale/konversi codec atau memotong klip. Untuk video 2–3 jam pilih 480p/720p agar hemat bandwidth dan disk.
 - yt-dlp bisa ketinggalan versi: ubah pin `yt-dlp==...` di `backend/requirements.txt`, commit, push → Railway rebuild otomatis.
 - **YouTube di IP cloud:** IP datacenter Railway sering ditantang YouTube dengan *"Sign in to confirm you're not a bot"*. Backend akan melaporkannya sebagai error `BOT_CHECK` (bukan `PRIVATE_OR_LOGIN`), karena videonya sebenarnya publik — yang diblokir adalah IP server. Opsi: (1) jalankan backend di PC/jaringan rumah lalu diekspos lewat Cloudflare Tunnel / ngrok, (2) set `YTDLP_PROXY` ke proxy residensial berbayar, atau (3) biarkan YouTube gagal di Railway dan andalkan sumber lain (media langsung, platform yang tidak menantang IP cloud, serta konverter/trimmer file lokal yang selalu jalan). Login/cookies sengaja tidak didukung agar tetap sesuai prinsip media publik non-DRM.
 - Perbarui yt-dlp bila YouTube berubah: ubah pin di `backend/requirements.txt`, commit, push → Railway rebuild otomatis.
@@ -413,7 +414,7 @@ File contoh tersedia di [`deploy/unduhin-backend.service`](deploy/unduhin-backen
    | --- | --- |
    | `NEXT_PUBLIC_API_BASE` | `https://api.domainkamu.com` |
 
-   Browser memanggil API langsung ke VPS, sehingga upload 100 MB, unduhan 1 GB, dan proses panjang tidak melewati proxy Vercel, dan rate limit tetap dihitung per-IP pengguna. Backend harus mencantumkan origin Vercel di `FRONTEND_ORIGINS` (langkah 1).
+   Browser memanggil API langsung ke VPS, sehingga upload 100 MB, unduhan 2 GB, dan proses panjang tidak melewati proxy Vercel, dan rate limit tetap dihitung per-IP pengguna. Backend harus mencantumkan origin Vercel di `FRONTEND_ORIGINS` (langkah 1).
 
    **Mode B — rewrite `/api/*` lewat Vercel**
 
@@ -441,7 +442,7 @@ sudo systemctl restart unduhin-backend
 ### Catatan produksi
 
 - Jalankan Uvicorn dengan **satu worker** (sudah diatur di unit systemd). Jangan tambahkan `--workers`.
-- Sisakan disk VPS yang cukup: satu tugas bisa menyimpan file hingga 1 GB (2 tugas paralel), dan file dihapus otomatis setelah 30 menit.
+- Sisakan disk VPS yang cukup: satu tugas bisa menyimpan file hingga 2 GB (2 tugas paralel, plus file sementara saat proses), dan file dihapus otomatis setelah 30 menit.
 - VPS datacenter kadang ditantang YouTube ("Sign in to confirm you're not a bot"). Perbarui yt-dlp secara berkala: `sudo -iu unduhin /home/unduhin/app/backend/.venv/bin/pip install -U yt-dlp && sudo systemctl restart unduhin-backend`.
 - Log backend: `sudo journalctl -u unduhin-backend -f`.
 
@@ -456,6 +457,8 @@ sudo systemctl restart unduhin-backend
 | Unduhan YouTube gagal / format berubah | yt-dlp sering perlu diperbarui: `.\.venv\Scripts\python.exe -m pip install -U yt-dlp`, lalu restart backend. |
 | YouTube gagal dengan kode `BOT_CHECK` ("verifikasi anti-bot untuk server ini") | Video publik, tetapi IP server (cloud/datacenter seperti Railway atau VPS) ditantang YouTube. Jalankan backend di jaringan rumah + tunnel, atau set `YTDLP_PROXY` ke proxy residensial lalu restart/redeploy. |
 | Media privat / butuh login tidak bisa diunduh | Memang di luar cakupan: UNDUHIN hanya memproses media publik non-DRM, tanpa login atau cookies. |
+| `MEDIA_TOO_LONG` pada video panjang | Durasi melebihi `MAX_MEDIA_MINUTES` (default 180 = 3 jam). Naikkan nilainya di `backend/.env` atau **Variables** Railway service backend, lalu restart/redeploy. |
+| `FILE_TOO_LARGE` atau `PROCESS_TIMEOUT` pada video panjang | Naikkan `MAX_DOWNLOAD_MB` (default 2048) atau pilih kualitas lebih rendah (480p/720p). Timeout unduh/FFmpeg sudah otomatis diperpanjang mengikuti durasi media. |
 | Subtitle atau thumbnail tidak tersedia | Sumber tidak menyediakan subtitle/thumbnail publik untuk media tersebut (misalnya MP4 langsung). |
 | `429 Terlalu banyak permintaan` | Tunggu sesuai `Retry-After` (hitungan per menit per IP). |
 | File sudah tidak bisa diunduh ulang | Masa simpan 30 menit habis; file sudah dihapus otomatis. Proses ulang link/file. |
