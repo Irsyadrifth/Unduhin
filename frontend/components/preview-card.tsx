@@ -86,7 +86,7 @@ function trackKey(track: SubtitleTrack): string {
 /* -------------------------------------------------------------------------- empty */
 function EmptyCard() {
   return (
-    <div className="mt-10 rounded-2xl border-[3px] border-ink bg-paper p-6 shadow-brutal-lg sm:p-10">
+    <div className="rounded-2xl border-[3px] border-ink bg-paper p-6 shadow-brutal-lg sm:p-8">
       <div className="grid items-center gap-8 md:grid-cols-[auto_1fr]">
         <div className="relative mx-auto w-fit">
           <span className="flex h-28 w-28 -rotate-3 items-center justify-center rounded-2xl border-[3px] border-ink bg-violet-soft shadow-brutal-md">
@@ -102,7 +102,7 @@ function EmptyCard() {
             Preview media bakal muncul di sini.
           </h3>
           <p className="mt-2 max-w-xl text-sm font-medium leading-relaxed text-ink/65 sm:text-base">
-            Tempel link media publik di panel atas, lalu tekan <b>Proses link</b>. Kami akan
+            Tempel link media publik di panel link, lalu tekan <b>Proses link</b>. Kami akan
             menampilkan judul, thumbnail, dan pilihan format sebelum kamu mengunduh.
           </p>
 
@@ -153,7 +153,8 @@ function EmptyCard() {
 function LoadingCard() {
   return (
     <div
-      className="mt-10 rounded-2xl border-[3px] border-ink bg-paper p-5 shadow-brutal-lg sm:p-6"
+      id="preview"
+      className="fade-up scroll-mt-24 rounded-2xl border-[3px] border-ink bg-paper p-5 shadow-brutal-lg sm:p-6"
       aria-live="polite"
       aria-busy="true"
     >
@@ -169,7 +170,7 @@ function LoadingCard() {
         </div>
       </div>
 
-      <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+      <div className="mt-5 grid gap-6 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         <div>
           <div className="skeleton aspect-video w-full rounded-xl border-[3px] border-ink" />
           <div className="skeleton mt-4 h-6 w-11/12 rounded-md" />
@@ -208,7 +209,7 @@ function ErrorCard({ message }: { message: string }) {
     <div
       id="preview"
       role="alert"
-      className="fade-up mt-10 scroll-mt-24 rounded-2xl border-[3px] border-ink bg-orange-soft p-6 shadow-brutal-lg sm:p-8"
+      className="fade-up scroll-mt-24 rounded-2xl border-[3px] border-ink bg-orange-soft p-6 shadow-brutal-lg sm:p-8"
     >
       <div className="grid gap-5 md:grid-cols-[auto_1fr] md:items-start">
         <span className="flex h-16 w-16 -rotate-3 items-center justify-center rounded-2xl border-[3px] border-ink bg-orange shadow-brutal">
@@ -593,7 +594,7 @@ function MediaPreview({ info }: { info: MediaInfo }) {
   return (
     <div
       id="preview"
-      className="fade-up mt-10 scroll-mt-24 overflow-hidden rounded-2xl border-[3px] border-ink bg-paper shadow-brutal-lg"
+      className="fade-up scroll-mt-24 overflow-hidden rounded-2xl border-[3px] border-ink bg-paper shadow-brutal-lg"
     >
       {/* top chrome */}
       <div className="flex items-center justify-between gap-3 border-b-[3px] border-ink bg-ink px-4 py-2.5 text-white sm:px-5">
@@ -610,9 +611,9 @@ function MediaPreview({ info }: { info: MediaInfo }) {
         </button>
       </div>
 
-      <div className="grid lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+      <div className="grid xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         {/* ------------------------------------------------------------ left: media */}
-        <div className="border-b-[3px] border-ink bg-cream/60 p-5 sm:p-6 lg:border-b-0 lg:border-r-[3px]">
+        <div className="border-b-[3px] border-ink bg-cream/60 p-5 sm:p-6 xl:border-b-0 xl:border-r-[3px]">
           <div className="relative aspect-video overflow-hidden rounded-xl border-[3px] border-ink bg-ink shadow-brutal">
             <ThumbnailImage key={info.thumbnail ?? "none"} src={info.thumbnail} title={info.title} />
 

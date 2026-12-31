@@ -8,8 +8,13 @@ import { cn } from "@/lib/format";
 export function focusUrlInput(): void {
   if (typeof window === "undefined") return;
   const element = document.getElementById("url-input") as HTMLTextAreaElement | HTMLInputElement | null;
-  element?.scrollIntoView({ behavior: "smooth", block: "center" });
-  window.setTimeout(() => element?.focus({ preventScroll: true }), 450);
+  if (!element) return;
+  const rect = element.getBoundingClientRect();
+  const visible = rect.top >= 0 && rect.bottom <= window.innerHeight;
+  if (!visible) {
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  window.setTimeout(() => element.focus({ preventScroll: true }), visible ? 0 : 450);
 }
 
 export function scrollToId(id: string): void {

@@ -113,8 +113,12 @@ function delay(ms: number): Promise<void> {
 function scrollToPreview(): void {
   if (typeof window === "undefined") return;
   window.setTimeout(() => {
-    document.getElementById("preview")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, 90);
+    const preview = document.getElementById("preview");
+    if (!preview) return;
+    const rect = preview.getBoundingClientRect();
+    const visible = rect.top >= 0 && rect.top < window.innerHeight * 0.7;
+    if (!visible) preview.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 120);
 }
 
 function makeJob(

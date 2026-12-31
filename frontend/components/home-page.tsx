@@ -3,7 +3,6 @@
 import { ConverterSection } from "./converter-section";
 import { CtaBand } from "./cta-band";
 import { DownloaderProvider } from "./downloader-provider";
-import { DownloaderSection } from "./downloader-section";
 import { FaqSection } from "./faq-section";
 import { FeatureCards } from "./feature-cards";
 import { Footer } from "./footer";
@@ -32,7 +31,6 @@ export function HomePage() {
             <main id="konten" className="flex-1">
               <Hero />
               <FeatureCards />
-              <DownloaderSection />
               <ToolsMarquee />
               <ConverterSection />
               <TrimmerSection />
